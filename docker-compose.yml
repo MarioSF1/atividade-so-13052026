@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+  postgres-db:
+    build: ./postgres-db
+    container_name: postgres-db
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_DB: restaurante
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - restaurante-net
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d restaurante"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo-db:
+    build: ./mongo-db
+    container_name: mongo-db
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - restaurante-net
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-clientes:
+    build: ./api-clientes
+    container_name: api-clientes
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@postgres-db:5432/restaurante
+    ports:
+      - "8001:8000"
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - restaurante-net
+
+  api-produtos:
+    build: ./api-produtos
+    container_name: api-produtos
+    environment:
+      - MONGO_URI=mongodb://mongo-db:27017/restaurante
+    ports:
+      - "8002:8000"
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+    networks:
+      - restaurante-net
+
+  api-pedidos:
+    build: ./api-pedidos
+    container_name: api-pedidos
+    environment:
+      - DATABASE_URL=postgresql://admin:adminpassword@postgres-db:5432/restaurante
+      - API_CLIENTES_URL=http://api-clientes:8000
+      - API_PRODUTOS_URL=http://api-produtos:8000
+    ports:
+      - "8003:8000"
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+      api-clientes:
+        condition: service_started
+      api-produtos:
+        condition: service_started
+    networks:
+      - restaurante-net
+
+networks:
+  restaurante-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  mongo_data:
